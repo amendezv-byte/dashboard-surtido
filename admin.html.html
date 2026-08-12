@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Panel Admin - Carga de Datos</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+</head>
+<body class="bg-gray-950 text-white min-h-screen flex items-center justify-center p-4">
+    <div class="bg-gray-900 border border-gray-800 p-8 rounded-2xl max-w-md w-full text-center shadow-2xl">
+        <div class="p-3 bg-cyan-500/10 text-cyan-400 w-fit rounded-xl mx-auto mb-4">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+        </div>
+        <h1 class="text-xl font-bold mb-2">Panel Administrador</h1>
+        <p class="text-xs text-gray-400 mb-6">Sube tu archivo Excel para actualizar la base de datos pública en tiempo real.</p>
+        
+        <label class="cursor-pointer bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-semibold px-5 py-3 rounded-xl shadow-lg shadow-cyan-500/20 transition block w-full">
+            <span>Subir Nuevo Excel</span>
+            <input type="file" accept=".xlsx, .xls, .csv" class="hidden" onchange="handleAdminUpload(event)">
+        </label>
+        
+        <div id="status" class="mt-4 text-xs font-mono text-gray-400">Esperando archivo...</div>
+    </div>
+
+    <script>
+        // CONFIGURACIÓN DE TU FIREBASE (Reemplaza con tus claves)
+        const firebaseConfig = {
+            apiKey: "TU_API_KEY",
+            authDomain: "TU_PROYECTO.firebaseapp.com",
+            databaseURL: "https://TU_PROYECTO-default-rtdb.firebaseio.com",
+            projectId: "TU_PROYECTO",
+            storageBucket: "TU_PROYECTO.appspot.com",
+            messagingSenderId: "NUMERO",
+            appId: "TU_APP_ID"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+
+        function parseExcelDate(val) {
+            if (!val) return { fecha: 'N/A', mesTexto: 'N/A' };
+            let dateObj;
+            if (typeof val === 'number' || (!isNaN(val) && !String(val).includes('-') && !String(val).includes('/'))) {
+                dateObj = new Date(Math.round((parseFloat(val) - 25569) * 86400 * 1000));
+            } else {
+                dateObj = new Date(val);
+            }
+            if (isNaN(dateObj.getTime())) return { fecha: String(val), mesTexto: String(val) };
+
+            const yyyy = dateObj.getFullYear();
+            const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const dd = String(dateObj.getDate()).padStart(2, '0');
+            const meses = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+            return { fecha: `${yyyy}-${mm}-${dd}`, mesTexto: `${meses[dateObj.getMonth()]} ${yyyy}` };
+        }
+
+        function estaSurtido(statusPick, statusSal) {
+            const pick = String(statusPick || '').toLowerCase();
+            const sal = String(statusSal || '').toLowerCase();
+            return pick.includes('finaliz') || sal.includes('finaliz') || pick.includes('surtid') || sal.includes('surtid');
+        }
+
+        function handleAdminUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            document.getElementById('status').textContent = "Procesando archivo...";
+            const reader = new FileReader();
+
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+                    const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+                    
+                    if (jsonData.length <= 1) {
+                        alert("El archivo está vacío.");
+                        return;
+                    }
+
+                    const headers = jsonData[0].map(h => String(h || '').toLowerCase().trim());
+                    const findIdx = (keywords, defaultIdx) => {
+                        const idx = headers.findIndex(h => keywords.some(k => h.includes(k)));
+                        return idx !== -1 ? idx : defaultIdx;
+                    };
+
+                    const idxComprador = findIdx(['comprador'], 0);
+                    const idxPicking   = findIdx(['picking', 'status pick'], 1);
+                    const idxSalida    = findIdx(['salida', 'status sal'], 2);
+                    const idxPedido    = findIdx(['pedido', 'orden'], 3);
+                    const idxProducto  = findIdx(['prod', 'material', 'sku'], 4);
+                    const idxDesc      = findIdx(['desc', 'producto', 'articulo'], 5);
+                    const idxFecha     = findIdx(['fecha', 'creacion'], 6);
+                    const idxCtd       = findIdx(['ctd', 'cant', 'paquetes'], 9);
+                    
+                    let idxUM = headers.findIndex(h => h === 'unidad de medida' || h === 'u.m.' || h === 'u.m' || h === 'um' || h === 'unidad');
+                    if (idxUM === -1) idxUM = 10;
+
+                    const idxErp       = findIdx(['doc', 'erp', 'original'], 11);
+                    const idxOdo       = findIdx(['odo', 'entrega'], 12);
+                    const idxDelay     = findIdx(['delay', 'dias', 'retraso'], 13);
+
+                    const processedRows = jsonData.slice(1).filter(row => row.length > 0).map(row => {
+                        const pickingVal = row[idxPicking] || 'N/A';
+                        const salidaVal  = row[idxSalida] || 'N/A';
+                        const surtido = estaSurtido(pickingVal, salidaVal);
+                        const delayVal = surtido ? 0 : (parseFloat(row[idxDelay]) || 0);
+                        
+                        let estadoCalculado = 'Surtido';
+                        if (!surtido) {
+                            if (delayVal <= 15) estadoCalculado = 'En tiempo';
+                            else if (delayVal <= 60) estadoCalculado = 'Atrasado';
+                            else estadoCalculado = 'Crítico sin surtir';
+                        }
+
+                        const parsedDate = parseExcelDate(row[idxFecha]);
+
+                        return [
+                            row[idxComprador] || 'N/A', pickingVal, salidaVal, row[idxPedido] || 'N/A',
+                            row[idxProducto] || 'N/A', row[idxDesc] || 'Sin Descripción', parsedDate.fecha,
+                            parsedDate.mesTexto, parsedDate.fecha.substring(0,7), parseFloat(row[idxCtd]) || 0,
+                            row[idxUM] || 'PZA', row[idxErp] || 'N/A', row[idxOdo] || 'N/A', delayVal, estadoCalculado
+                        ];
+                    });
+
+                    // Guardar en la nube (Firebase)
+                    database.ref('dashboardData').set(processedRows, (error) => {
+                        if (error) {
+                            document.getElementById('status').textContent = "Error al subir datos.";
+                        } else {
+                            document.getElementById('status').textContent = `✅ ¡Actualizado con éxito! (${processedRows.length} registros sent) `;
+                            alert("¡Los datos se han publicado a todos los espectadores en tiempo real!");
+                        }
+                    });
+
+                } catch (err) {
+                    console.error(err);
+                    alert("Error al procesar el Excel.");
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+    </script>
+</body>
+</html>

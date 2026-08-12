@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard de Control - Surtido y ODOs (Vista Pública)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        dark: { bg: '#090D16', card: '#111827', border: '#1F2937' }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #090D16; color: #F3F4F6; font-family: 'Inter', sans-serif; }
+        .glass-panel { background: rgba(17, 24, 39, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.08); }
+        .glass-card { background: rgba(26, 34, 52, 0.6); border: 1px solid rgba(255, 255, 255, 0.05); }
+        .badge-surtido { background: rgba(59, 130, 246, 0.15); color: #60A5FA; border: 1px solid rgba(59, 130, 246, 0.3); }
+        .badge-tiempo { background: rgba(16, 185, 129, 0.15); color: #10B981; border: 1px solid rgba(16, 185, 129, 0.3); }
+        .badge-atrasado { background: rgba(245, 158, 11, 0.15); color: #F59E0B; border: 1px solid rgba(245, 158, 11, 0.3); }
+        .badge-critico { background: rgba(239, 68, 68, 0.15); color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.3); }
+    </style>
+</head>
+<body class="min-h-screen pb-12">
+
+    <header class="glass-panel sticky top-0 z-50 px-6 py-4 border-b border-gray-800 flex flex-wrap justify-between items-center mb-6 gap-4">
+        <div class="flex items-center space-x-3">
+            <div class="p-2.5 bg-gradient-to-tr from-cyan-500 to-indigo-600 rounded-xl shadow-lg">
+                <i class="fa-solid fa-chart-line text-white text-xl"></i>
+            </div>
+            <div>
+                <h1 class="text-xl font-bold bg-gradient-to-r from-white via-gray-200 to-cyan-400 bg-clip-text text-transparent">
+                    Tablero de Control de Surtido y ODOs
+                </h1>
+                <p class="text-xs text-gray-400">Sincronizado en Tiempo Real | Modo Consulta</p>
+            </div>
+        </div>
+        <div class="flex items-center space-x-3">
+            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 mr-2 animate-pulse"></span> En Vivo
+            </span>
+            <button onclick="resetFilters()" class="text-xs bg-gray-800 hover:bg-gray-700 text-gray-300 px-3 py-2 rounded-lg border border-gray-700 transition flex items-center">
+                <i class="fa-solid fa-rotate-right mr-2"></i> Limpiar Filtros
+            </button>
+        </div>
+    </header>
+
+    <div class="max-w-[1700px] mx-auto px-4 sm:px-6">
+        <!-- FILTROS -->
+        <section class="glass-panel p-5 rounded-2xl mb-6">
+            <div class="flex items-center justify-between mb-4 border-b border-gray-800 pb-3">
+                <h2 class="text-sm font-semibold text-cyan-400 uppercase tracking-wider">
+                    <i class="fa-solid fa-filter mr-2"></i> Filtros de Operación
+                </h2>
+                <span id="record-count-badge" class="text-xs font-mono text-gray-400 bg-gray-800 px-3 py-1 rounded-md border border-gray-700">Conectando...</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                <div>
+                    <label class="block text-xs text-gray-400 mb-1">Comprador Operativo</label>
+                    <select id="filter-comprador" onchange="applyFilters()" class="w-full bg-gray-900 border border-gray-700 rounded-xl px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none"><option value="ALL">Todos los Compradores</option></select>
+                </div>
+                <div>
+                    <label class="block text-xs text-gray-400 mb-1">Status de Picking</label>
+                    <select id="filter-picking" onchange="applyFilters()" class="w-full bg-gray-900 border border-gray-700 rounded-xl px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none"><option value="ALL">Todos los Status</option></select>
+                </div>
+                <div>
+                    <label class="block text-xs text-gray-400 mb-1">Status Salida</label>
+                    <select id="filter-salida" onchange="applyFilters()" class="w-full bg-gray-900 border border-gray-700 rounded-xl px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none"><option value="ALL">Todos los Status</option></select>
+                </div>
+                <div>
+                    <label class="block text-xs text-gray-400 mb-1">Buscar Pedido / Producto / ERP</label>
+                    <input type="text" id="filter-search" onkeyup="applyFilters()" placeholder="Buscar..." class="w-full bg-gray-900 border border-gray-700 rounded-xl px-3.5 py-2.5 text-sm text-gray-200 focus:outline-none">
+                </div>
+            </div>
+        </section>
+
+        <!-- KPIS -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+            <div class="glass-card p-5 rounded-2xl"><p class="text-xs text-gray-400 uppercase">Total ODOs</p><h3 id="kpi-odos" class="text-3xl font-extrabold text-white">0</h3></div>
+            <div class="glass-card p-5 rounded-2xl"><p class="text-xs text-gray-400 uppercase">Cantidad Paquetes</p><h3 id="kpi-ctd" class="text-3xl font-extrabold text-white">0</h3></div>
+            <div class="glass-card p-5 rounded-2xl"><p class="text-xs text-gray-400 uppercase">Delay Promedio</p><h3 id="kpi-delay" class="text-3xl font-extrabold text-amber-400">0.0 <span class="text-xs text-gray-400">días</span></h3></div>
+            <div class="glass-card p-5 rounded-2xl"><p class="text-xs text-gray-400 uppercase">% Picking Finalizado</p><h3 id="kpi-picking" class="text-3xl font-extrabold text-emerald-400">0.0%</h3></div>
+            <div class="glass-card p-5 rounded-2xl"><p class="text-xs text-gray-400 uppercase">% Salidas Finalizadas</p><h3 id="kpi-salidas" class="text-3xl font-extrabold text-pink-400">0.0%</h3></div>
+        </section>
+
+        <!-- GRÁFICAS -->
+        <section class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+            <div class="lg:col-span-2 glass-panel p-5 rounded-2xl"><div class="relative h-[300px]"><canvas id="barChart"></canvas></div></div>
+            <div class="glass-panel p-5 rounded-2xl"><div class="relative h-[300px]"><canvas id="pieChart"></canvas></div></div>
+        </section>
+
+        <!-- TABLA -->
+        <section class="glass-panel p-5 rounded-2xl">
+            <div class="overflow-x-auto rounded-xl border border-gray-800">
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead>
+                        <tr class="bg-gray-900/90 text-gray-300 uppercase font-semibold border-b border-gray-800">
+                            <th class="py-3 px-4">Pedido</th>
+                            <th class="py-3 px-4">Prod.</th>
+                            <th class="py-3 px-4">Descripción</th>
+                            <th class="py-3 px-4">Fecha Creación</th>
+                            <th class="py-3 px-4 text-right">Ctd.</th>
+                            <th class="py-3 px-4 text-center">U.M.</th>
+                            <th class="py-3 px-4">Doc. ERP</th>
+                            <th class="py-3 px-4 text-center">Delay</th>
+                            <th class="py-3 px-4 text-center">Estado Surtido</th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-body" class="divide-y divide-gray-800/60 text-gray-300"></tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        // MISMA CONFIGURACIÓN DE FIREBASE
+        const firebaseConfig = {
+            apiKey: "TU_API_KEY",
+            authDomain: "TU_PROYECTO.firebaseapp.com",
+            databaseURL: "https://TU_PROYECTO-default-rtdb.firebaseio.com",
+            projectId: "TU_PROYECTO",
+            storageBucket: "TU_PROYECTO.appspot.com",
+            messagingSenderId: "NUMERO",
+            appId: "TU_APP_ID"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+
+        let rawData = [];
+        let filteredData = [];
+        let barChartInstance = null;
+        let pieChartInstance = null;
+
+        // Escuchar datos en tiempo real de Firebase
+        database.ref('dashboardData').on('value', (snapshot) => {
+            const data = snapshot.val();
+            if (data) {
+                rawData = data;
+                populateSelects();
+                applyFilters();
+            }
+        });
+
+        function populateSelects() {
+            const compradores = new Set(), pickings = new Set(), salidas = new Set();
+            rawData.forEach(row => {
+                if (row[0] && row[0] !== 'N/A') compradores.add(row[0]);
+                if (row[1] && row[1] !== 'N/A') pickings.add(row[1]);
+                if (row[2] && row[2] !== 'N/A') salidas.add(row[2]);
+            });
+            fillSelect('filter-comprador', compradores, 'Todos los Compradores');
+            fillSelect('filter-picking', pickings, 'Todos los Status de Picking');
+            fillSelect('filter-salida', salidas, 'Todos los Status de Salida');
+        }
+
+        function fillSelect(id, setValues, text) {
+            const select = document.getElementById(id);
+            const current = select.value;
+            select.innerHTML = `<option value="ALL">${text}</option>`;
+            Array.from(setValues).sort().forEach(val => {
+                select.appendChild(new Option(val, val));
+            });
+            select.value = current;
+        }
+
+        function applyFilters() {
+            const comp = document.getElementById('filter-comprador').value;
+            const pick = document.getElementById('filter-picking').value;
+            const sal = document.getElementById('filter-salida').value;
+            const search = document.getElementById('filter-search').value.toLowerCase().trim();
+
+            filteredData = rawData.filter(row => {
+                const matchComp = (comp === 'ALL' || row[0] === comp);
+                const matchPick = (pick === 'ALL' || row[1] === pick);
+                const matchSal = (sal === 'ALL' || row[2] === sal);
+                const matchSearch = search === '' || `${row[3]} ${row[4]} ${row[5]} ${row[11]} ${row[12]}`.toLowerCase().includes(search);
+                return matchComp && matchPick && matchSal && matchSearch;
+            });
+            updateDashboard();
+        }
+
+        function resetFilters() {
+            document.getElementById('filter-comprador').value = 'ALL';
+            document.getElementById('filter-picking').value = 'ALL';
+            document.getElementById('filter-salida').value = 'ALL';
+            document.getElementById('filter-search').value = '';
+            applyFilters();
+        }
+
+        function updateDashboard() {
+            document.getElementById('record-count-badge').textContent = `${filteredData.length} / ${rawData.length} Registros`;
+            
+            const totalOdos = filteredData.length;
+            const totalCtd = filteredData.reduce((acc, row) => acc + (row[9] || 0), 0);
+            const pendientes = filteredData.filter(row => row[14] !== 'Surtido');
+            const avgDelay = pendientes.length > 0 ? (pendientes.reduce((acc, row) => acc + (row[13] || 0), 0) / pendientes.length).toFixed(1) : 0.0;
+            
+            const pFin = totalOdos > 0 ? ((filteredData.filter(r => String(r[1]).toLowerCase().includes('finaliz')).length / totalOdos) * 100).toFixed(1) : 0;
+            const sFin = totalOdos > 0 ? ((filteredData.filter(r => String(r[2]).toLowerCase().includes('finaliz')).length / totalOdos) * 100).toFixed(1) : 0;
+
+            document.getElementById('kpi-odos').textContent = totalOdos.toLocaleString();
+            document.getElementById('kpi-ctd').textContent = totalCtd.toLocaleString();
+            document.getElementById('kpi-delay').textContent = avgDelay;
+            document.getElementById('kpi-picking').textContent = `${pFin}%`;
+            document.getElementById('kpi-salidas').textContent = `${sFin}%`;
+
+            renderCharts();
+            renderTable();
+        }
+
+        function renderCharts() {
+            if (barChartInstance) barChartInstance.destroy();
+            if (pieChartInstance) pieChartInstance.destroy();
+
+            const monthMap = {};
+            filteredData.forEach(row => {
+                const month = row[7] || 'Sin Fecha';
+                if (!monthMap[month]) monthMap[month] = { count: 0, totalDelay: 0, pending: 0 };
+                monthMap[month].count += 1;
+                if (row[14] !== 'Surtido') { monthMap[month].totalDelay += (row[13] || 0); monthMap[month].pending += 1; }
+            });
+
+            const months = Object.keys(monthMap);
+            const ctxBar = document.getElementById('barChart').getContext('2d');
+            barChartInstance = new Chart(ctxBar, {
+                data: {
+                    labels: months,
+                    datasets: [
+                        { type: 'line', label: 'Delay Promedio', data: months.map(m => monthMap[m].pending > 0 ? (monthMap[m].totalDelay / monthMap[m].pending).toFixed(1) : 0), borderColor: '#FF007A' },
+                        { type: 'bar', label: 'Total ODOs', data: months.map(m => monthMap[m].count), backgroundColor: 'rgba(0, 240, 255, 0.5)' }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+
+            let surtidos = 0, enTiempo = 0, atrasado = 0, critico = 0;
+            filteredData.forEach(r => {
+                if (r[14] === 'Surtido') surtidos++;
+                else if (r[14] === 'En tiempo') enTiempo++;
+                else if (r[14] === 'Atrasado') atrasado++;
+                else critico++;
+            });
+
+            const ctxPie = document.getElementById('pieChart').getContext('2d');
+            pieChartInstance = new Chart(ctxPie, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Surtidos', 'En tiempo', 'Atrasado', 'Crítico'],
+                    datasets: [{ data: [surtidos, enTiempo, atrasado, critico], backgroundColor: ['#3B82F6', '#10B981', '#F59E0B', '#EF4444'] }]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('table-body');
+            tbody.innerHTML = '';
+            filteredData.slice(0, 50).forEach(row => {
+                const badgeClass = row[14] === 'Surtido' ? 'badge-surtido' : (row[14] === 'Crítico sin surtir' ? 'badge-critico' : (row[14] === 'Atrasado' ? 'badge-atrasado' : 'badge-tiempo'));
+                tbody.innerHTML += `
+                    <tr class="border-b border-gray-800/40">
+                        <td class="py-3 px-4 font-mono text-cyan-400">${row[3]}</td>
+                        <td class="py-3 px-4 font-mono">${row[4]}</td>
+                        <td class="py-3 px-4 max-w-[200px] truncate">${row[5]}</td>
+                        <td class="py-3 px-4 text-gray-400">${row[6]}</td>
+                        <td class="py-3 px-4 text-right">${row[9]}</td>
+                        <td class="py-3 px-4 text-center text-cyan-300">${row[10]}</td>
+                        <td class="py-3 px-4 font-mono text-gray-400">${row[11]}</td>
+                        <td class="py-3 px-4 text-center font-bold">${row[13]} d</td>
+                        <td class="py-3 px-4 text-center"><span class="px-2 py-1 rounded-full text-[10px] ${badgeClass}">${row[14]}</span></td>
+                    </tr>`;
+            });
+        }
+    </script>
+</body>
+</html>
